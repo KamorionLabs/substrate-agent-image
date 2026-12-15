@@ -1,0 +1,51 @@
+#!/bin/sh
+# Writes the actor's AWS profiles and kubeconfig from its environment, then
+# runs the command. The image holds no configuration of its own: everything
+# here comes from the ActorTemplate.
+#
+#   AGENT_AWS_ACCOUNTS  space-separated <account>[:<region>[:<eks-cluster>]]
+#                       <account> is a name the aws-broker serves; a profile
+#                       of that name gets its credentials through it, and an
+#                       EKS cluster gets a kubeconfig context of the same name.
+#   AGENT_AWS_REGION    default region (eu-west-3)
+#   SUBSTRATE_AWS_BROKER  broker URL, read by aws-credential-process
+#
+# Nothing is fetched here: credentials and cluster details are asked for when
+# a command first needs them, so a start never fails on the network.
+set -eu
+
+region_default="${AGENT_AWS_REGION:-eu-west-3}"
+mkdir -p "$HOME/.aws" "$HOME/.kube"
+aws_config="$HOME/.aws/config"
+kubeconfig="$HOME/.kube/config"
+: > "$aws_config"
+: > "$HOME/.kube/clusters"
+
+first=""
+for spec in ${AGENT_AWS_ACCOUNTS:-}; do
+  account="${spec%%:*}"
+  rest="${spec#"$account"}"; rest="${rest#:}"
+  region="${rest%%:*}"; [ -n "$region" ] || region="$region_default"
+  cluster="${rest#"${rest%%:*}"}"; cluster="${cluster#:}"
+  case "$account" in
+    ""|*[!a-z0-9-]*) echo "agent-init: invalid account name in AGENT_AWS_ACCOUNTS: $spec" >&2; exit 2 ;;
+  esac
+  cat >> "$aws_config" <<EOF
+[profile $account]
+credential_process = /usr/local/bin/aws-credential-process $account
+region = $region
+
+EOF
+  [ -n "$first" ] || first="$account"
+  if [ -n "$cluster" ]; then
+    # The endpoint and CA come from eks:DescribeCluster on first use
+    # (agent-kubeconfig), not at start.
+    printf '%s %s %s\n' "$account" "$region" "$cluster" >> "$HOME/.kube/clusters"
+  fi
+done
+if [ -n "$first" ]; then
+  export AWS_PROFILE="${AWS_PROFILE:-$first}"
+fi
+[ -f "$kubeconfig" ] || : > "$kubeconfig"
+
+exec "$@"
