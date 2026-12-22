@@ -5,7 +5,7 @@
 ARG AWS_CLI_VERSION=2.44.0
 FROM docker.io/amazon/aws-cli:${AWS_CLI_VERSION} AS awscli
 
-FROM docker.io/library/node:24-trixie-slim
+FROM docker.io/library/node:25-trixie-slim
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.36.8
 ARG GH_VERSION=2.107.0
